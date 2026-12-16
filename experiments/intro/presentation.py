@@ -14,7 +14,8 @@ import numpy as np
 
 
 DEFAULT_TIMES = (0.0, 0.2, 0.4, 0.6, 0.8, 1.0)
-PAPER_LABELS = (r"$W_2$", r"$MW_2$", r"$\underline{LSMT}_{1,\mathrm{B1D}}$")
+PAPER_LABELS = (r"$\mathrm{W}_2$", r"$\mathrm{MW}_2$",
+                r"$\underline{\mathrm{LSMT}}_{1,\mathrm{B1D}}$")
 
 
 def time_tag(t):
@@ -59,8 +60,8 @@ def _row_label(axis, label, fontsize):
 
     # Mathtext has no \underline command. Add a vector rule beneath LSMT so
     # PNG and PDF exports work without a system LaTeX installation.
-    text = TextPath((0, 0), r"$LSMT_{1,\mathrm{B1D}}$", size=fontsize)
-    base = TextPath((0, 0), r"$LSMT$", size=fontsize).get_extents()
+    text = TextPath((0, 0), r"$\mathrm{LSMT}_{1,\mathrm{B1D}}$", size=fontsize)
+    base = TextPath((0, 0), r"$\mathrm{LSMT}$", size=fontsize).get_extents()
     rule = MplPath.unit_rectangle().transformed(
         Affine2D().scale(base.width, 0.045 * fontsize)
         .translate(base.x0, base.y0 - 0.13 * fontsize))
