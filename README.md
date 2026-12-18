@@ -1,6 +1,6 @@
 # Lifted Sliced Optimal Transport for Mixtures of Gaussians
 
-Implementation of **Lifted Sliced Mixture Transport (LSMT)** by Minh-Phuc Truong and Khai Nguyen. LSMT constructs couplings by solving one-dimensional transport problems between projected Gaussian components, lifting the plans to the original mixtures, and evaluating them with the Gaussian Wasserstein ground cost.
+Implementation of **Lifted Sliced Mixture Transport (LSMT)** LSMT constructs couplings by solving one-dimensional transport problems between projected Gaussian components, lifting the plans to the original mixtures, and evaluating them with the Gaussian Wasserstein ground cost.
 
 Code labels map to the paper as follows: `Mix` = $G$, `SMix` = $G_{\mathrm{1D}}$, `B` = $B$, `B1D` = $\mathrm{B1D}$. In the paper, underlined LSMT denotes minimum aggregation (`min-LSOT-*`); non-underlined LSMT denotes average aggregation (`avg-LSOT-*`, or `LSOT-*` in color-transfer outputs). MW2 is the reference.
 
@@ -16,7 +16,7 @@ python -m pip install -e .
 
 Run the commands from the repository root. In Colab/Jupyter, prefix shell commands with `!` and use `%cd` to change directories.
 
-## Experiments (Section 5)
+## Experiments 
 
 The presets below reproduce the settings of the main-text experiments (minimum LSMT in Tables 1–4). The averaged variants in Appendix B use the same configs with the overrides shown below. `K` is the number of Gaussians in each input mixture and `L` the number of projections.
 
@@ -64,7 +64,7 @@ python -m experiments.texture.run \
 
 **Outputs:** `results/texture_paper_min/`. Table 4: `summary.csv`, columns `transport_time` (mean per-run median transport-plan time in ms) and `patch_w2_mean`. Synthesized images, `metrics.csv`, `timings.csv`, ADSN metrics and comparison figures are also saved. StoRI references are cached under `data/texture/stori/` from the pinned manifest.
 
-## Appendix B: average LSMT (Tables 5–8)
+## Appendix B: average LSMT 
 
 Run the same numerical settings using average instead of minimum aggregation. Separate output directories keep the primary and appendix timings/results independent.
 
@@ -84,7 +84,6 @@ python -m experiments.texture.run \
     --output-dir results/texture_paper_avg
 ```
 
-Tables 6–7 in the current manuscript use `transport_time` in `summary.csv` (total transport computation across all 45 fitted cells, in ms, median across grid repeats), not the per-cell total solver time from Tables 2–3. Use `final_mw2_mean` for the objective in either case.
 
 ## Execution notes
 
