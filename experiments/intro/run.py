@@ -1,9 +1,3 @@
-"""Reproduce the GMM-OT introduction examples with MW2 and lifted LSOT plans.
-
-Run ``python -m experiments.intro.run --output-dir results/intro`` from the
-repository root. The discrete-grid W2 barycenter follows the notebook's
-regularized POT comparison; it is not the exact continuous-GMM W2 geodesic.
-"""
 from __future__ import annotations
 
 import argparse
@@ -33,7 +27,6 @@ MODES = ("avg", "min")
 
 
 def examples():
-    """Exact weights, means, and covariances of GMM_OT_introduction.ipynb."""
     source_1d = GMM.from_numpy(
         [0.3, 0.7], [[0.2], [0.4]], [[[0.0009]], [[0.0016]]])
     target_1d = GMM.from_numpy(
@@ -65,7 +58,6 @@ def _mixture_density(gmm, points):
 
 
 def _interpolated_density(source, target, plan, points, t):
-    """Gaussian displacement interpolation for every positive plan edge."""
     rows, cols = plan.rows, plan.cols
     roots, inverse_roots = covariance_roots(source.covariances)
     middle = roots[rows] @ target.covariances[cols] @ roots[rows]
@@ -150,7 +142,6 @@ def _comparison_figures(case, source, target, plans, x, points, out):
 
 
 def _map_1d(source, target, plan, x, output):
-    """Show component maps (the multivalued map) and their conditional mean."""
     mapper = BarycentricMap.from_plan(source, target, plan)
     tmean = mapper.transform(torch.as_tensor(x[:, None], dtype=torch.float64)).numpy()[:, 0]
     fig, ax = plt.subplots(figsize=(5, 5))
@@ -168,7 +159,6 @@ def _map_1d(source, target, plan, x, output):
 
 
 def _grid_w2_figures(case, source, target, x, points, out, times=DEFAULT_TIMES):
-    """Regularized W2 barycenter comparison from the original notebook."""
     import ot
 
     a = _mixture_density(source, points)
