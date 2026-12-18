@@ -14,7 +14,7 @@ from .transfer import Config
 from .wikiart_data import load_manifest, select_pairs
 
 
-DEFAULT_COMPONENT_COUNTS = (5, 10, 20, 50, 100, 200)
+DEFAULT_COMPONENT_COUNTS = (5, 100, 500, 1000, 1500, 2000)
 DEFAULT_PAIR_INDICES = (2, 5, 8, 13, 14, 16)
 
 
@@ -144,7 +144,7 @@ def resolve_settings(args):
     values = json.loads(args.config.read_text(encoding="utf-8"))
     counts = values.pop("component_counts", list(DEFAULT_COMPONENT_COUNTS))
     indices = values.pop("pair_indices", list(DEFAULT_PAIR_INDICES))
-    output_dir = Path(values.pop("output_dir", "results/color_transfer/wikiart_k_sweep"))
+    output_dir = Path(values.pop("output_dir", "results/color_transfer/wikiart_paper_min"))
     image_dir = Path(values.pop("image_dir", "data/color_transfer/wikiart"))
     config = Config(**values)
     overrides = {}

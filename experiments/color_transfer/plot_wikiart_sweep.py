@@ -158,7 +158,7 @@ def plot_sweep(summary, output_dir, *, metric="color_sw2", expected_counts=None)
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--input", type=Path,
-                        default=Path("results/color_transfer/wikiart_k_sweep/pair_k_summary.csv"))
+                        default=Path("results/color_transfer/wikiart_paper_min/pair_k_summary.csv"))
     parser.add_argument("--output-dir", type=Path, help="Default: sibling plots/ directory")
     parser.add_argument("--metric", choices=METRICS, default="color_sw2")
     parser.add_argument("--component-counts", type=int, nargs="+", help="Expected K; missing values break lines")

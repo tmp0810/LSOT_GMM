@@ -1,11 +1,11 @@
 {
   "component_counts": [
     5,
-    10,
-    20,
-    50,
     100,
-    200
+    500,
+    1000,
+    1500,
+    2000
   ],
   "pair_indices": [
     2,
@@ -25,7 +25,6 @@
     "B1D"
   ],
   "aggregations": [
-    "avg",
     "min"
   ],
   "seeds": [
@@ -46,12 +45,14 @@
   "map_repeats": 1,
   "batch_size": 8192,
   "threads": 1,
-  "guided_filter": false,
+  "guided_filter": true,
   "eval_samples": 2048,
   "eval_projections": 128,
   "eval_w2_samples": 256,
   "eval_seed": 42,
   "save_raw": false,
-  "output_dir": "results/color_transfer/wikiart_k_sweep",
-  "image_dir": "data/color_transfer/wikiart"
+  "output_dir": "results/color_transfer/wikiart_paper_min",
+  "image_dir": "data/color_transfer/wikiart",
+  "guided_radius": 10,
+  "guided_epsilon": 0.0001
 }

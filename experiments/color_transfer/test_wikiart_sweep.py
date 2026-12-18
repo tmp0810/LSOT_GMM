@@ -19,17 +19,17 @@ from .wikiart_sweep import build_parser, resolve_settings
 def test_default_preset_and_overrides():
     config, output, images, counts, indices = resolve_settings(build_parser().parse_args([]))
     config.validate()
-    assert counts == [5, 10, 20, 50, 100, 200]
+    assert counts == [5, 100, 500, 1000, 1500, 2000]
     assert indices == [2, 5, 8, 13, 14, 16]
-    assert config.aggregations == ["avg", "min"]
+    assert config.aggregations == ["min"]
     assert config.projection_kinds == ["Mix", "SMix", "B", "B1D"]
     assert config.projection_counts == [100]
     assert (config.repeats, config.warmups, config.threads) == (3, 1, 1)
     assert config.device == "cpu" and config.dtype == "float64"
     assert config.mw2_backend == "batched" and config.verify_mw2
     assert (config.max_side, config.fit_pixels, config.eval_w2_samples) == (256, 10000, 256)
-    assert not config.guided_filter
-    assert output == Path("results/color_transfer/wikiart_k_sweep")
+    assert config.guided_filter and (config.guided_radius, config.guided_epsilon) == (10, 1e-4)
+    assert output == Path("results/color_transfer/wikiart_paper_min")
     assert images == Path("data/color_transfer/wikiart")
     args = build_parser().parse_args(["--component-counts", "7", "9", "--all-pairs",
                                       "--aggregations", "min", "--projections", "17"])
@@ -97,7 +97,7 @@ def test_sweep_cli_and_resume(tmp_path):
     output = tmp_path / "results"
     command = [sys.executable, "-m", "experiments.color_transfer.wikiart_sweep",
                "--config", str(Path(__file__).parent / "configs" / "wikiart_shared_kernel.json"),
-               "--component-counts", "2", "3", "--pair-indices", "2", "--projections", "5",
+               "--component-counts", "2", "3", "--pair-indices", "2", "--projections", "5", "--aggregations", "avg", "min",
                "--image-dir", str(image_dir), "--output-dir", str(output), "--no-download"]
     subprocess.run(command, check=True)
     metrics = read_rows(output / "metrics.csv")
@@ -105,6 +105,7 @@ def test_sweep_cli_and_resume(tmp_path):
     assert {row["method"] for row in metrics} == {"MW2", *(
         f"{prefix}LSOT-{kind}" for prefix in ("", "min-") for kind in ("Mix", "SMix", "B", "B1D"))}
     assert all(float(row["color_w2"]) >= 0 and float(row["color_sw2"]) >= 0 for row in metrics)
+    assert all(float(row["guided_color_w2"]) >= 0 for row in metrics)
     assert all(float(row["marginal_l1_error"]) < 1e-8 for row in metrics)
     assert all(float(row["mw2_original_cost_abs_error"]) < 1e-8
                for row in metrics if row["method"] == "MW2")
@@ -113,6 +114,7 @@ def test_sweep_cli_and_resume(tmp_path):
     assert all(float(row["transport_time"]) == float(row["mean_transport_ms_median"])
                for row in summary)
     assert (output / "plots/color_sw2/all_pairs.png").is_file()
+    assert (output / "plots/guided_color_sw2/all_pairs.png").is_file()
     assert len(list(output.rglob("*_plan.npz"))) == 18
     assert json.loads((output / "sweep_config.json").read_text())["completed_component_counts"] == [2, 3]
     markers = sorted(output.rglob("run_complete.json"))

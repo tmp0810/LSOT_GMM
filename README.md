@@ -1,10 +1,12 @@
-# Lifted Sliced Optimal Transport for Gaussian Mixture Models
+# Lifted Sliced Optimal Transport for Mixtures of Gaussians
 
-**LSOT-GMM** implements lifted sliced mixture transport (LSMT) for Gaussian mixture models (GMMs). We project the Gaussian components onto one-dimensional representations, solve the sliced transport problems, lift the couplings back to the components, and evaluate their costs using the Gaussian Wasserstein geometry. The implementation includes four projection families (`Mix`, `SMix`, `B`, `B1D`), average and minimum aggregation, and the mixture Wasserstein distance (MW2) as a reference.
+Implementation of **Lifted Sliced Mixture Transport (LSMT)** by Minh-Phuc Truong and Khai Nguyen. LSMT constructs couplings by solving one-dimensional transport problems between projected Gaussian components, lifting the plans to the original mixtures, and evaluating them with the Gaussian Wasserstein ground cost.
+
+Code labels map to the paper as follows: `Mix` = $G$, `SMix` = $G_{\mathrm{1D}}$, `B` = $B$, `B1D` = $\mathrm{B1D}$. In the paper, underlined LSMT denotes minimum aggregation (`min-LSOT-*`); non-underlined LSMT denotes average aggregation (`avg-LSOT-*`, or `LSOT-*` in color-transfer outputs). MW2 is the reference.
 
 ## Installation
 
-Python 3.10 or newer is required. Clone the repository and install the dependencies:
+Python 3.10 or newer is required.
 
 ```bash
 git clone https://github.com/tmp0810/LSOT_GMM.git
@@ -12,80 +14,82 @@ cd LSOT_GMM
 python -m pip install -e .
 ```
 
-Run all commands below from the repository root. In Google Colab or Jupyter, prefix shell commands with `!` (use `%cd LSOT_GMM` to change the notebook's working directory).
+Run the commands from the repository root. In Colab/Jupyter, prefix shell commands with `!` and use `%cd` to change directories.
 
-## Experiments
+## Experiments (Section 5)
 
-All commands use the current experiment presets. Here, `K` is the number of Gaussian components per input GMM and `L` is the number of sampled transport projections. The code uses `LSOT` in method/file names for the LSMT variants.
+The presets below reproduce the settings of the main-text experiments (minimum LSMT in Tables 1–4). The averaged variants in Appendix B use the same configs with the overrides shown below. `K` is the number of Gaussians in each input mixture and `L` the number of projections.
 
 ### 1. 1D and 2D interpolation
 
-Compare interpolations between two GMMs in one and two dimensions. The paper-style figures compare the regularized grid W2 baseline, MW2, and min-LSMT-B1D at six time points from 0 to 1. The main run also computes the four average and four minimum variants.
+Use the two-component 1D and 2D GMM examples from the MW2 introduction notebook. Compute both LSMT aggregations with `L=100`, seed 0, and fixed endpoint couplings; use pairwise Gaussian displacement interpolation at t = 0, 0.2, ..., 1. Evaluate on 100 grid points in 1D and a 50-by-50 grid in 2D, with an entropically regularized grid-W2 baseline (regularization 0.001).
 
 ```bash
 python -m experiments.intro.run --L 100 --output-dir results/intro
 python -m experiments.intro.presentation --input-dir results/intro --L 100
 ```
 
-The first command computes and saves the couplings, interpolation sequences and metrics. The second regenerates the paper-style comparison from the saved sequences, without recomputing transport.
-
-**Outputs:** `results/intro/`, including `1d_interpolation_comparison.png`, `2d_interpolation_comparison.png` (also PDF), `metrics.csv`, `plans/`, and `methods/`.
+**Outputs:** `results/intro/`, including the paper comparisons (`1d_interpolation_comparison` and `2d_interpolation_comparison`, PNG/PDF), method sequences, plans and `metrics.csv`. The presentation command only re-renders the saved W2, MW2 and min-LSMT-B1D sequences.
 
 ### 2. Color transfer
 
-Evaluate color transfer on six WikiArt painting pairs. Fit full-covariance GMMs to normalized RGB pixels and map the source colors using the component coupling's conditional-mean map. The preset uses a maximum image side of 256 pixels, at most 10,000 fitting pixels per image, `L=100`, and `K` in {5, 10, 20, 50, 100, 200}. It compares MW2 with all four average and four minimum LSMT variants; guided filtering is disabled.
+Six WikiArt painting pairs; full-covariance GMMs of normalized RGB pixels. Resize to maximum side 256, fit at most 10,000 pixels per image, and use **K = {5, 100, 500, 1000, 1500, 2000}**, L = 100. Apply the conditional-mean map and the same optional guided-filter postprocessing to every method. Table 1 and Figure 1 use the **raw** transferred images; the preset saves guided outputs separately. RGB W2 uses up to 256 shared evaluation pixels per image.
 
 ```bash
 python -m experiments.color_transfer.wikiart_sweep \
     --config experiments/color_transfer/configs/wikiart_shared_kernel.json
 ```
 
-Quality is measured by empirical RGB SW2 and W2 (2,048 and 256 sampled pixels, respectively, capped by the image size). The WikiArt images are downloaded and cached in `data/color_transfer/wikiart/` when needed.
-
-**Outputs:** `results/color_transfer/wikiart_k_sweep/`, including transferred images, transport plans, `metrics.csv`, `pair_k_summary.csv`, `method_k_summary.csv`, and `plots/`. See [color-transfer details](docs/wikiart_k_sweep.md).
+**Outputs:** `results/color_transfer/wikiart_paper_min/`. Table 1: `method_k_summary.csv`, columns `transport_time` (mean per-pair median transport-plan time, ms) and `mean_color_w2`. Images are cached in `data/color_transfer/wikiart/`. [More details](docs/wikiart_k_sweep.md).
 
 ### 3. Barycenter
 
-Compute GMM barycenters on a 7-by-7 grid of bilinear weights for four synthetic and four image-derived input GMMs, with `K` in {10, 30, 50, 100}. The preset compares the full multi-marginal MW2 reference with the four average LSMT variants using a shared greedy initialization and `L=100`. The four corner GMMs are copied directly; the remaining 45 grid nodes are fitted.
+Four synthetic mixtures or four GMMs fitted to foreground image coordinates. Compute a 7-by-7 bilinear-weight grid for **K = {5, 10, 30, 40}**, copying the four input corners. Use the shared greedy mean-matching initializer with 2K − 1 components at edges and 4K − 3 in interiors. Optimize weights/means with Adam and covariances with affine-invariant Riemannian steps (200 synthetic steps; 100 image steps). Use L = 100, refresh 25% of directions every 10 steps, and select the best iterate on 512 fixed validation directions.
 
 ```bash
 python -m experiments.barycenter.simple_initialization_grid \
     --config experiments/barycenter/configs/simple_initialization_grid.json
 ```
 
-Input parameters and masks are bundled with the repository. The experiment evaluates the common squared MW2 barycenter objective and records solver times. In `summary.csv`, `total_ms_mean` is mean solver time per fitted cell, while `transport_time` is the median total transport time over a fitted grid.
-
-**Outputs:** `results/barycenter_avg_lsmt_grid/`, including `metrics.csv`, `summary.csv`, fitted barycenters, initializations, optimization histories, and grid figures.
+**Outputs:** `results/barycenter_paper_min_grid/`; `summary.csv` reports the mean squared MW2 barycenter objective (`final_mw2_mean`) and wall-clock solver time (`total_ms_mean` in ms, divide by 1,000 for the seconds per non-corner cell in Tables 2–3). Fitting and evaluation are excluded from solver time. The full-grid `transport_time` column is a different statistic, used in Appendix B.
 
 ### 4. Texture synthesis
 
-Evaluate one-scale texture synthesis on three StoRI exemplars (`ground1013_small.png`, `Fabric-02.png`, and `Rdesign5.png`). Start from an ADSN (asymptotic discrete spot noise) image, fit shared GMMs to overlapping 3-by-3 RGB patches (dimension 27), transport the patches with the conditional-mean map, and reconstruct the image by overlap averaging. The preset uses `K` in {10, 30, 50}, `L=100`, MW2 and the four average LSMT variants, at most 10,000 fitting patches per mixture, and a maximum image side of 256.
+Three StoRI references; resize to maximum side 256 and generate one ADSN sample per reference. Fit shared full-covariance GMMs to at most 10,000 overlapping 3-by-3 RGB patches (dimension 27) from each image. Use **K = {5, 50, 500, 1000, 1500, 2000}**, L = 100, apply the conditional-mean map, and reconstruct by averaging overlapping patches. Measure empirical W2 on up to 256 sampled patches per image with fixed evaluation locations.
 
 ```bash
 python -m experiments.texture.run \
     --config experiments/texture/configs/paper.json
 ```
 
-The exemplar images are downloaded from a pinned StoRI image manifest and cached in `data/texture/stori/`. Evaluation includes patch SW2 (up to 2,048 patches), empirical patch W2 (up to 256 patches), RGB autocovariance RMSE, and runtime.
+**Outputs:** `results/texture_paper_min/`. Table 4: `summary.csv`, columns `transport_time` (mean per-run median transport-plan time in ms) and `patch_w2_mean`. Synthesized images, `metrics.csv`, `timings.csv`, ADSN metrics and comparison figures are also saved. StoRI references are cached under `data/texture/stori/` from the pinned manifest.
 
-**Outputs:** `results/texture_min_lsmt/` (the existing preset directory name), including `metrics.csv`, `summary.csv`, `timings.csv`, `adsn_metrics.csv`, synthesized images, and comparison/sweep figures.
+## Appendix B: average LSMT (Tables 5–8)
 
-## Experiment settings
+Run the same numerical settings using average instead of minimum aggregation. Separate output directories keep the primary and appendix timings/results independent.
 
-- Edit the JSON config files or use CLI overrides such as `--component-counts` and `--output-dir` for custom sweeps.
-- For color transfer, select `--aggregations avg` or `--aggregations min`. For barycenter and texture synthesis, select the corresponding methods with `--methods`, e.g. `--methods MW2 min-LSOT-Mix min-LSOT-SMix min-LSOT-B min-LSOT-B1D`.
-- The color-transfer, barycenter and texture presets run on CPU by default; pass `--device cuda` to use an available CUDA GPU. The MW2 linear programs and GMM fitting where applicable still run on CPU. The full MW2 barycenter LP at large K can require substantial host memory.
-- Color transfer and barycenter resume completed results when the settings and inputs match. Use distinct output directories for different settings.
-- Downloaded data and generated results are stored under `data/` and `results/`; both are ignored by Git.
+```bash
+python -m experiments.color_transfer.wikiart_sweep \
+    --config experiments/color_transfer/configs/wikiart_shared_kernel.json \
+    --aggregations avg --output-dir results/color_transfer/wikiart_paper_avg
 
-## Repository layout
+python -m experiments.barycenter.simple_initialization_grid \
+    --config experiments/barycenter/configs/simple_initialization_grid.json \
+    --methods MW2 avg-LSOT-Mix avg-LSOT-SMix avg-LSOT-B avg-LSOT-B1D \
+    --output-dir results/barycenter_paper_avg_grid
 
-```text
-lsot/                 Core Gaussian geometry, transport plans, and maps
-param_proj/           Parameter-space projection families
-distribution_proj/    Distribution-space projection families
-experiments/intro/    1D and 2D interpolation
-experiments/color_transfer/
-experiments/barycenter/
-experiments/texture/
+python -m experiments.texture.run \
+    --config experiments/texture/configs/paper.json \
+    --methods MW2 avg-LSOT-Mix avg-LSOT-SMix avg-LSOT-B avg-LSOT-B1D \
+    --output-dir results/texture_paper_avg
 ```
+
+Tables 6–7 in the current manuscript use `transport_time` in `summary.csv` (total transport computation across all 45 fitted cells, in ms, median across grid repeats), not the per-cell total solver time from Tables 2–3. Use `final_mw2_mean` for the objective in either case.
+
+## Execution notes
+
+- The JSON presets retain the existing numerical optimizer, random seeds and evaluation settings. The guided-filtered metrics (e.g. `guided_color_w2`) are not the raw W2 reported in the main table.
+- The color-transfer, barycenter and texture runs default to CPU; use `--device cuda` if available. The MW2 LP and GMM fitting where applicable run on CPU. The full multi-marginal MW2 problem at K=40 and higher-dimensional texture fits can be expensive.
+- Override `--component-counts`, `--output-dir` or the relevant method selection to run smaller tests. Color transfer and barycenters resume compatible results. Use distinct output directories for different settings. `data/` and `results/` are ignored by Git.
+
+Core modules are in `lsot/`, `param_proj/` and `distribution_proj/`; all four runners are under `experiments/`.

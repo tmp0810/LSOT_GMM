@@ -10,16 +10,16 @@ python -m experiments.color_transfer.wikiart_sweep \
 
 This is the only color-transfer experiment runner. Its single config defines
 the selected WikiArt pairs (indices 2, 5, 8, 13, 14, 16), component counts
-(5, 10, 20, 50, 100, 200), MW2 and all eight average/minimum LSOT variants
+(5, 100, 500, 1000, 1500, 2000), MW2 and the four minimum LSOT variants
 (Mix, SMix, B, B1D), and the full numerical setting. The code's LSOT method
 names correspond to LSMT in the paper. Explicitly override the sweep settings
-via the CLI, for example:
+via the CLI. To reproduce Appendix B, run the average variants separately:
 
 ```bash
 python -m experiments.color_transfer.wikiart_sweep \
     --config experiments/color_transfer/configs/wikiart_shared_kernel.json \
-    --component-counts 5 100 500 1000 1500 2000 --aggregations avg \
-    --output-dir results/color_transfer/wikiart_avg
+    --aggregations avg \
+    --output-dir results/color_transfer/wikiart_paper_avg
 ```
 
 ## Experiment
@@ -41,15 +41,16 @@ python -m experiments.color_transfer.wikiart_sweep \
 - Apply the posterior-weighted conditional-mean map to the source pixels.
   Evaluate root SW2 (up to 2,048 sampled pixels, 128 directions) and empirical
   W2 (up to 256 sampled pixels) on clipped float RGB before PNG quantization.
-  The evaluation bank is shared across methods. Guided filtering remains
-  optional and is disabled by the paper preset.
+  The evaluation bank is shared across methods. The preset also applies the same guided filter (radius 10, epsilon 1e-4)
+  to all methods. Figure 1 and the paper's W2 tables use the **raw** images
+  and `color_w2`; guided outputs and metrics are stored separately.
 - By default use float64 on CPU, one thread, one warm-up and three timed
   trials. `--device cuda` uses the existing CUDA path. GMM fitting and the MW2
   LP remain on CPU.
 
 ## Outputs
 
-The default output directory is `results/color_transfer/wikiart_k_sweep`.
+The default output directory is `results/color_transfer/wikiart_paper_min`.
 
 | File | Content |
 | --- | --- |
@@ -79,7 +80,7 @@ refitting any mixtures:
 
 ```bash
 python -m experiments.color_transfer.plot_wikiart_sweep \
-    --input results/color_transfer/wikiart_k_sweep/pair_k_summary.csv \
+    --input results/color_transfer/wikiart_paper_min/pair_k_summary.csv \
     --metric color_w2
 ```
 
