@@ -1,14 +1,3 @@
-"""Stein-gradient search for a low-cost lifted Gaussian component plan.
-
-Adapted from the optimization principle in Chapel--Tavenard--Vaiter,
-Differentiable Generalized Sliced Wasserstein Plans (NeurIPS 2025),
-https://github.com/rtavenar/dgswp/blob/main/dgswp/losses.py.
-
-Their sampled-point matching is replaced here by weighted 1D OT, proportional
-component lifting, and the Gaussian W2-squared ground cost. We optimize the
-smoothed objective, while returning one actual lifted plan at the best
-evaluated projection (not the smoothed/averaged plan).
-"""
 from dataclasses import dataclass
 
 import torch
@@ -52,7 +41,6 @@ def _initial_parameters(bank, index, kind):
 
 
 def _decode(parameters, kind, dimension):
-    """Decode (N,q) raw coordinates into N valid, original-family rays."""
     n = len(parameters)
     d = dimension
     tiny = torch.finfo(parameters.dtype).tiny
@@ -92,17 +80,6 @@ def _evaluate(source, target, raw, kind):
 def optimized_minimum_lsot(source, target, bank, kind, *, steps=20, samples=8,
                            epsilon=0.05, learning_rate=0.05, seed=0,
                            max_gradient_norm=10.0):
-    """Optimize a smoothed projection objective; keep the best true-cost plan.
-
-    First choose the best of the *same* initial L bank used by minimum_lsot.
-    At every step evaluate the central direction and N Gaussian perturbations;
-    (h(u+eps*z)-h(u))*z/(N*eps) estimates the smoothed gradient with a
-    control variate. Track the best original (unsmoothed) plan seen, so the
-    result cannot be worse than finite-bank min-LSOT in ground cost.
-
-    This is a heuristic search, not an exact global minimizer and not a
-    differentiable computation graph through the 1D sorting/lifting operation.
-    """
     if kind not in PROJECTION_KINDS:
         raise ValueError(f"kind must be one of {PROJECTION_KINDS}")
     if steps < 0 or samples < 1 or epsilon <= 0 or learning_rate <= 0 or max_gradient_norm <= 0:
