@@ -1,17 +1,3 @@
-"""Figure-1-style 1D atom-level transport plans, with source/target marginals.
-
-Run from the repository root::
-
-    python -m experiments.intro.plot_transport_plans --L 100 \
-        --output-dir results/intro/transport_plans
-
-Plots W2, MW2, and all eight avg/min LSOT variants. The lifted law is
-gamma(dx,dy) = sum_ij P_ij N_i(dx) delta_{T_ij(x)}(dy), using the existing
-Gaussian pair maps. It is NOT the conditional-mean map Tmean. We integrate
-this law over grid cells analytically, rather than drawing samples or
-rounding T_ij at cell centers. Each displayed matrix has the same marginals.
-Tail probabilities outside [0,1] are folded into the endpoint cells.
-"""
 from __future__ import annotations
 
 import argparse
@@ -44,7 +30,6 @@ def _array(tensor):
 
 
 def grid_cells(count):
-    """Uniform display cells; the first/last also collect Gaussian tails."""
     if count < 2:
         raise ValueError("grid size must be at least 2")
     edges = np.linspace(0., 1., count+1)
@@ -68,13 +53,6 @@ def mixture_histogram(gmm, integration_edges):
 
 
 def rasterize_lifted_plan(source, target, plan, integration_edges):
-    """P(cell_r x cell_q) for the full Gaussian-map lifted coupling.
-
-    For T_ij(x)=a*x+b, a>0, integrate N_i over the intersection of
-    source cell r and T_ij^{-1}(target cell q), then multiply by P_ij.
-    Rows are source cells; columns are target cells. No Tmean, clipping
-    renormalization, per-panel scaling, or smoothing is applied.
-    """
     if source.dimension != 1 or target.dimension != 1:
         raise ValueError("Figure 1 requires one-dimensional Gaussian mixtures")
     if plan.shape != (source.count, target.count):
