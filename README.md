@@ -40,7 +40,7 @@ python -m experiments.color_transfer.wikiart_sweep \
     --config experiments/color_transfer/configs/wikiart_shared_kernel.json
 ```
 
-**Outputs:** `results/color_transfer/wikiart_paper_min/`. Table 1: `method_k_summary.csv`, columns `transport_time` (mean per-pair median transport-plan time, ms) and `mean_color_w2`. Images are cached in `data/color_transfer/wikiart/`. [Reference image URLs, sizes and SHA-256 hashes](experiments/color_transfer/wikiart/wikiart_full_data.json) are retained for dataset reproducibility.
+**Outputs:** `results/color_transfer/wikiart_paper_min/`. Table 1: `method_k_summary.csv`, columns `transport_time` (mean per-pair median transport-plan time, ms) and `mean_color_w2`. Images are cached in `data/color_transfer/wikiart/`. 
 
 ### 3. Barycenter
 
