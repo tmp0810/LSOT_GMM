@@ -1,10 +1,3 @@
-"""Original MixSW/SMixW distances with reusable projection banks.
-
-These functions return PROJECTED distances, not lifted LSOT costs.
-Original positional arguments and sampling distributions are preserved.
-Optional bank/seed arguments make comparisons reproducible. Matrix logarithms
-use torch.linalg.eigh instead of requiring geoopt solely for sym_logm.
-"""
 import torch
 
 from param_proj.projections import sample_projection_bank, project_gaussians
