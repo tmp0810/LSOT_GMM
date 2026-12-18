@@ -1,4 +1,3 @@
-"""Image I/O, the two upstream example images, and EM fitting."""
 from pathlib import Path
 import hashlib
 import time
@@ -17,7 +16,6 @@ REFERENCE_IMAGES = {
 
 
 def download_reference_images(directory):
-    """Download the original notebook images and verify their Git blob hashes."""
     directory = Path(directory)
     directory.mkdir(parents=True, exist_ok=True)
     for name, expected in REFERENCE_IMAGES.items():
@@ -37,7 +35,6 @@ def download_reference_images(directory):
 
 
 def read_rgb(path, max_side=None):
-    """Convert JPEG/PNG/etc. once to 8-bit RGB, then divide by 255 exactly once."""
     with Image.open(path) as opened:
         image = ImageOps.exif_transpose(opened).convert("RGB")
         if max_side is not None:
@@ -54,11 +51,6 @@ def save_rgb(path, image):
 
 
 def fit_gmm(pixels, components, seed, *, fit_pixels=None, max_iter=100, tol=1e-3, reg_covar=1e-6):
-    """Same defaults as the reference: full covariance, kmeans, n_init=1.
-
-    Full data are used unless fit_pixels is explicitly supplied (smoke mode).
-    The fixed random_state is the sole reproducibility addition to reference EM.
-    """
     if components < 1 or components > len(pixels):
         raise ValueError("components must be between one and the number of pixels")
     training = pixels
@@ -78,10 +70,6 @@ def fit_gmm(pixels, components, seed, *, fit_pixels=None, max_iter=100, tol=1e-3
 
 
 def guided_output(source, mapped, radius=10, epsilon=1e-4):
-    """Original optional filter: source + guided_filter(mapped-source, source).
-
-    Filter the UNCLIPPED displacement, independently in each RGB channel.
-    """
     from gmmot import guided_filter
     out = np.empty_like(source)
     for channel in range(3):
