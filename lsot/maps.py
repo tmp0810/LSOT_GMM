@@ -1,4 +1,3 @@
-"""The MW2 Tmean construction, applied to any admissible component plan."""
 from dataclasses import dataclass
 import math
 import torch
@@ -35,8 +34,6 @@ class BarycentricMap:
             raise ValueError("plan shape does not match the GMMs")
         if pair_batch_size < 1:
             raise ValueError("pair_batch_size must be positive")
-        # Pair square roots use eigh, subject to the same CUDA batch issue
-        # as B projections and Gaussian cost evaluation.
         pair_batch_size = min(pair_batch_size, 4096)
         matrices = torch.zeros_like(source.covariances)
         offsets = torch.zeros_like(source.means)
@@ -66,7 +63,6 @@ class BarycentricMap:
         return torch.softmax(self.log_normalizer[None] - 0.5 * squared, dim=1)
 
     def transform(self, points, *, batch_size=16384):
-        """T_P(x)=sum_i posterior_i(x) (B_i x+b_i), returned without clipping."""
         if batch_size < 1 or points.ndim != 2 or points.shape[1] != self.source.dimension:
             raise ValueError("expected points (N,d) and a positive batch_size")
         output = torch.empty_like(points)
