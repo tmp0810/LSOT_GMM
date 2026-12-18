@@ -1,24 +1,9 @@
-"""Busemann scalar projections using Bonet et al.'s Gaussian ray laws.
-
-These return component locations (K,L), not sliced distances or couplings.
-Reference: https://arxiv.org/abs/2510.04579, Eq. (18)-(19), Appendix B.2.
-Source formulas/sampling were reviewed at upstream commit
-5bb8a254f9c340a7a37af14218b7d6b06130e3d0; see ATTRIBUTION.md.
-
-B has base N(0,I_d); B1D has base N(0,1) after the spatial projection.
-The default eps=1 setting of the upstream GMM experiments is retained.
-"""
 from dataclasses import dataclass
 import torch
 
 
 @dataclass(frozen=True)
 class BusemannBank:
-    """Unit-speed Gaussian rays N(t*v, (I+t*S)^2), with S positive semidefinite.
-
-    Each row satisfies ||v||^2 + ||S||_F^2 = 1. The sampler below uses the
-    upstream law with both terms equal to 1/2, not a uniform tangent sphere.
-    """
     mean_directions: torch.Tensor    # (L,d), normalized mean velocities v
     tangent_matrices: torch.Tensor   # (L,d,d), normalized covariance velocities S
 
@@ -37,7 +22,6 @@ class BusemannBank:
 
 @dataclass(frozen=True)
 class Busemann1DBank:
-    """Spatial directions and rays N(t*a, (1+t*b)^2), a^2+b^2=1, b>=0."""
     theta: torch.Tensor        # (L,d), unit spatial directions
     mean_speeds: torch.Tensor  # (L,), a uniform on [-1,1]
     std_speeds: torch.Tensor   # (L,), b=sqrt(1-a^2); NOT uniform semicircle angles
@@ -72,13 +56,6 @@ def _sphere(count, dimension, generator):
 
 
 def sample_busemann_bank(dimension, count, *, seed=0, device="cpu", dtype=torch.float64):
-    """Sample the B law used by upstream busemann_sliced_gaussian(eps=1).
-
-    Draw v,z independently on S^(d-1), Haar Q, and A=Q diag(|z|) Q.T.
-    Divide v,A by sqrt(||v||^2+||A||_F^2), yielding a unit-speed ray.
-    Sampling is on CPU float64, then transferred, as for Mix/SMix.
-    Generate the largest budget once and use prefix(L) for nested budgets.
-    """
     generator = _generator(dimension, count, seed)
     means = _sphere(count, dimension, generator)
     eigenvalues = _sphere(count, dimension, generator).abs()
@@ -93,11 +70,6 @@ def sample_busemann_bank(dimension, count, *, seed=0, device="cpu", dtype=torch.
 
 
 def sample_busemann1d_bank(dimension, count, *, seed=0, device="cpu", dtype=torch.float64):
-    """Sample theta uniform on S^(d-1), a uniform on [-1,1], b=sqrt(1-a^2).
-
-    This is the upstream sliced_1Dbusemann_GMM ray law. In particular the
-    (a,b) direction is not uniform on S^1, unlike the Mix/SMix mixing angle.
-    """
     generator = _generator(dimension, count, seed)
     theta = _sphere(count, dimension, generator)
     mean_speeds = 2 * torch.rand(count, generator=generator, dtype=torch.float64) - 1
@@ -121,17 +93,6 @@ def _check_inputs(means, covariances, direction, tensors):
 
 
 def project_busemann(means, covariances, bank, *, pair_batch_size=65536):
-    """B projection, shape (K,L), for SPD covariances and a BusemannBank.
-
-    p(v,S)(m,Sigma) = -<v,m> + tr(S) - tr(sqrt(S Sigma S)).
-
-    This is Eq. (19) with Sigma0=I and Sigma1=(I+S)^2: T=I+S and
-    C=S^2. The matrices Sigma^(1/2) S^2 Sigma^(1/2) and S Sigma S have
-    the same eigenvalues, so their square-root traces coincide. We avoid
-    reconstructing ray endpoints and subtracting nearly equal matrices.
-    Chunking bounds temporary matrix storage by min(pair_batch_size,4096), rather
-    than allocating all K*L matrices at once. No component-pair costs here.
-    """
     if not isinstance(bank, BusemannBank):
         raise TypeError("B requires a BusemannBank")
     v, s = bank.mean_directions, bank.tangent_matrices
@@ -140,10 +101,6 @@ def project_busemann(means, covariances, bank, *, pair_batch_size=65536):
         raise ValueError("expected tangent_matrices (L,d,d)")
     if pair_batch_size < 1:
         raise ValueError("pair_batch_size must be positive")
-    # Large batches of small matrices can fail in CUDA's syevBatched
-    # workspace query (including 50,000 float64 3x3 matrices on Colab).
-    # Cap even explicitly requested larger batches; keep this path on CPU
-    # too so the same batching policy can be tested without a GPU.
     pair_batch_size = min(pair_batch_size, 4096)
     cross_trace = means.new_empty(len(means) * bank.count)
     for start in range(0, len(cross_trace), pair_batch_size):
@@ -159,13 +116,6 @@ def project_busemann(means, covariances, bank, *, pair_batch_size=65536):
 
 
 def project_busemann_1d(means, covariances, bank):
-    """B1D projection: -a <theta,m> - b (sqrt(theta.T Sigma theta)-1).
-
-    The second coordinate is standard deviation, not variance or log std.
-    All covariance entries participate. The upstream 'ld,...ndd,ld' einsum
-    discards off-diagonal entries; using 'li,kij,lj' corrects this for the
-    full-covariance GMMs fitted to RGB in our experiment.
-    """
     if not isinstance(bank, Busemann1DBank):
         raise TypeError("B1D requires a Busemann1DBank")
     theta, a, b = bank.theta, bank.mean_speeds, bank.std_speeds
