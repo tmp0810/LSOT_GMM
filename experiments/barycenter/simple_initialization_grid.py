@@ -12,26 +12,22 @@ from threadpoolctl import threadpool_limits
 from lsot.devices import resolve_device
 from lsot.gaussians import GMM
 from lsot.projections import PROJECTION_KINDS
-from .data import gaussian_example, grid_nodes, load_gmm, save_gmm
-from .mixed_fast import PACKAGE, fit_mw2
-from .mixed_fast_solver import solve_mixed
-from .plotting import density_grid, plt, save_gaussian_overlay, save_method_grid
-from .run import fingerprint, read_record, write_json
-from .scaling import evaluate, prepare_data
-from .simple_initialization import PHASES, configurations, fit_initialized, save_case_plots
-from .solver import on_device
+from .data import gaussian_example, grid_nodes, load_gmm, save_gmm, prepare_data
+from .evaluation import evaluate
+from .fast_solver import on_device, solve_mixed
+from .initialization import GREEDY_CONFIG, fit_initialized
+from .plotting import PHASES, density_grid, plt, save_gaussian_overlay, save_method_grid, save_case_plots
+from .reference import fit_mw2
+from .utils import fingerprint, read_record, write_json
 
 
+PACKAGE = Path(__file__).resolve().parent
 DEFAULT = PACKAGE/'configs/simple_initialization_grid.json'
 LSOT_METHODS = {f'{mode}-LSOT-{kind}': (kind, mode)
                 for mode in ('min', 'avg') for kind in PROJECTION_KINDS}
-GREEDY = 'greedy_mean_spread0.25'
-METHODS = ('MW2', *LSOT_METHODS, 'mixed_fast', GREEDY)
+GREEDY = GREEDY_CONFIG['name']
+METHODS = ('MW2', *LSOT_METHODS)
 CASES = ('gaussian', 'synthetic', 'images')
-
-
-def initializer_name(method):
-    return GREEDY if method in LSOT_METHODS else method
 
 
 def parse_args(argv=None):
@@ -67,8 +63,6 @@ def parse_args(argv=None):
         unknown = set(config[key])-set(choices)
         if unknown:
             parser.error(f'Unknown {key}: {", ".join(sorted(unknown))}')
-    if 'gaussian' in config['cases'] and 'mixed_fast' in config['methods']:
-        parser.error('The Gaussian control requires a greedy initializer, not mixed_fast')
     if 'MW2' not in config['methods']:
         parser.error('Include MW2 to evaluate and compare the grids')
     if any(type(k) is not int or k < 4 for k in config['component_counts']):
@@ -82,13 +76,25 @@ def parse_args(argv=None):
     overrides = config['optimization']
     if not isinstance(overrides, dict) or set(overrides)-set(CASES):
         parser.error('optimization must contain per-case settings for gaussian, images or synthetic')
-    for case, settings in overrides.items():
-        if not isinstance(settings, dict) or set(settings)-{'L', 'sampling'}:
-            parser.error(f'optimization.{case} accepts only L and sampling')
-        if 'L' in settings and (type(settings['L']) is not int or settings['L'] < 4):
+    resolved = {}
+    for case in CASES:
+        settings = overrides.get(case, {})
+        default = defaults['optimization'][case]
+        if not isinstance(settings, dict) or set(settings)-set(default):
+            parser.error(f'Invalid optimization.{case} options')
+        settings = default | settings
+        if type(settings['L']) is not int or settings['L'] < 4:
             parser.error(f'optimization.{case}.L must be an integer >= 4')
-        if 'sampling' in settings and settings['sampling'] not in ('fixed', 'partial'):
+        if settings['sampling'] not in ('fixed', 'partial'):
             parser.error(f'optimization.{case}.sampling must be fixed or partial')
+        if type(settings['steps']) is not int or settings['steps'] < 1:
+            parser.error(f'optimization.{case}.steps must be a positive integer')
+        for key in ('rate', 'mean', 'mass'):
+            if (not isinstance(settings[key], (int, float)) or isinstance(settings[key], bool)
+                    or not np.isfinite(settings[key]) or settings[key] <= 0):
+                parser.error(f'optimization.{case}.{key} must be positive and finite')
+        resolved[case] = settings
+    config['optimization'] = resolved
     for key in ('mw2', 'data'):
         if not isinstance(config[key], dict) or config[key].keys()-defaults[key].keys():
             parser.error(f'Invalid {key} options')
@@ -119,7 +125,7 @@ def load_inputs(root, case, k, config):
     return [load_gmm(p) for p in paths], 'scaling data preparation'
 
 
-def fit_node(name, inputs, weights, initializers, optimization, mw2, *, device='cpu',
+def fit_node(name, inputs, weights, optimization, mw2, *, device='cpu',
              mw2_gaussian_device='cpu', mw2_tuple_batch_size=32768):
     if len(inputs) == 1:
         return inputs[0], None, [], dict(status='anchor', total_ms=0., transport_ms=0., runtime_device='cpu')
@@ -137,9 +143,9 @@ def fit_node(name, inputs, weights, initializers, optimization, mw2, *, device='
             covariance_iterations=solved.covariance_iterations,
             covariance_tolerance_met=solved.covariance_tolerance_met,
             marginal_error=solved.marginal_error, **times)
-    kind, mode = LSOT_METHODS.get(name, ('B', 'min'))
+    kind, mode = LSOT_METHODS[name]
     initial, result, history, stats = fit_initialized(
-        inputs, initializers[initializer_name(name)], optimization, weights,
+        inputs, optimization, weights,
         kind=kind, mode=mode, device=device)
     return result, initial, history, dict(runtime_device=device, **stats)
 
@@ -174,7 +180,7 @@ def write_tables(root, records):
     return summary
 
 
-def run_grid(root, case, k, config, settings):
+def run_grid(root, case, k, config):
     root.mkdir(parents=True, exist_ok=True)
     gaussian = gaussian_example() if case == 'gaussian' else None
     if gaussian is None:
@@ -187,14 +193,13 @@ def run_grid(root, case, k, config, settings):
         size = 1
         bounds = gaussian.bounds
         nodes = [(0, 0, None, None, np.full(3, 1/3))]
-    optimization = settings['optimization'] | config['optimization'].get(case, {})
+    optimization = dict(config['optimization'][case])
     if config['steps'] is not None:
         optimization['steps'] = config['steps']
-    options = {c['name']: c for c in configurations(settings['initialization'])}
     methods = config['methods']
     manifest = dict(schema=2, case=case, K=k, seed=0, provenance=provenance,
                     size=size, repeats=config['repeats'], density_grid=config['density_grid'],
-                    initializers={n: options[initializer_name(n)] for n in methods if n != 'MW2'}, methods=methods,
+                    initializers={n: GREEDY_CONFIG for n in methods if n != 'MW2'}, methods=methods,
                     optimization=optimization, mw2=config['mw2'], cpu_threads=1)
     if config['device'] != 'cpu':
         manifest.update(device=config['device'], gpu=torch.cuda.get_device_name(config['device']),
@@ -233,7 +238,7 @@ def run_grid(root, case, k, config, settings):
                     cached[name] = record
                     continue
                 print(f'{case} K={k} repeat={repeat+1} {tag} {name}', flush=True)
-                fitted[name] = fit_node(name, gs, omega, options, optimization, config['mw2'],
+                fitted[name] = fit_node(name, gs, omega, optimization, config['mw2'],
                                         device=config['device'], mw2_gaussian_device=config['mw2_gaussian_device'],
                                         mw2_tuple_batch_size=config['mw2_tuple_batch_size'])
             if fitted:
@@ -253,7 +258,7 @@ def run_grid(root, case, k, config, settings):
                     save_gmm(folder/'barycenters'/f'{tag}.npz', result, x=x, density=z, input_weights=weights)
                     if initial is not None:
                         save_gmm(folder/'initializations'/f'{tag}.npz', initial, input_weights=weights)
-                        init_key = initializer_name(name)
+                        init_key = GREEDY
                         if init_key not in initial_metrics:
                             initial_metrics[init_key] = evaluate(initial, gs, omega, evaluation, 0)
                         start = initial_metrics[init_key]
@@ -303,9 +308,6 @@ def main(argv=None):
     root = Path(config['output_dir'])
     root.mkdir(parents=True, exist_ok=True)
     write_json(root/'experiment.json', config)
-    defaults = json.loads((PACKAGE/'configs/mixed_fast.json').read_text())['settings']
-    defaults['gaussian'] = dict(initialization={}, optimization=dict(
-        steps=100, L=100, sampling='fixed', rate=10., mean=1e-6, mass=.01))
     tiny = GMM.from_numpy([1.], [[.5, .5]], [[[.01, 0.], [0., .01]]])
     rows = []
     with threadpool_limits(1):
@@ -313,7 +315,7 @@ def main(argv=None):
         fit_mw2([tiny]*2, dict(gaussian_iterations=2, gaussian_tolerance=0.), [.5, .5],
                 gaussian_device=mw2_device if mw2_device != 'cpu' else None,
                 tuple_batch_size=config['mw2_tuple_batch_size'])
-        warmups = dict.fromkeys(LSOT_METHODS.get(name, ('B', 'min'))
+        warmups = dict.fromkeys(LSOT_METHODS[name]
                                  for name in config['methods'] if name != 'MW2')
         if warmups and config['device'] != 'cpu':
             tiny = on_device(tiny, config['device'])
@@ -323,7 +325,7 @@ def main(argv=None):
         for case in config['cases']:
             for k in (1,) if case == 'gaussian' else config['component_counts']:
                 folder = root/case if case == 'gaussian' else root/case/f'K{k}'
-                rows.extend(run_grid(folder, case, k, config, defaults[case]))
+                rows.extend(run_grid(folder, case, k, config))
                 summary = write_tables(root, rows)
         if config['plots']:
             plot_scaling(root, summary)

@@ -5,14 +5,15 @@ import base64
 from dataclasses import dataclass
 import hashlib
 import json
+import time
+import warnings
 from pathlib import Path
 import zlib
 
 import numpy as np
 from PIL import Image
-from sklearn.mixture import GaussianMixture
-
 from lsot.gaussians import GMM
+from .utils import write_json
 
 ASSET_FILE = Path(__file__).with_name("assets") / "notebook_masks.json"
 SHAPE_NAMES = ("redcross", "duck", "star", "batman")
@@ -128,48 +129,97 @@ def load_gmm(path, *, device="cpu"):
                               device=device)
 
 
-def image_example(output, *, image_dir=None, components=12, seed=0):
-    output = Path(output)
-    output.mkdir(parents=True, exist_ok=True)
-    masks, provenance = bundled_masks()
-    inputs, entries = [], []
-    for index, name in enumerate(SHAPE_NAMES):
-        if image_dir is None:
-            # Exact foreground support of each bundled recovered mask.
-            pixels = np.repeat(np.where(masks[name], 0, 255)[..., None], 3, axis=2).astype(np.uint8)
-            origin = "notebook-output-recovered-mask"
+def prepare_synthetic_data(folder, k, seed, args):
+    """Refine the four original synthetic shapes into K distinct components.
+
+    For parent N(m,S), child means are N(m,tau*S), child covariance
+    (1-tau)*S. Parent mass is divided equally among its children. The expected
+    child mixture equals the parent distribution; finite realizations differ.
+    No EM and no replicated identical atoms. Prefix RNG per parent pairs K runs.
+    """
+    folder.mkdir(parents=True, exist_ok=True)
+    tau = args.synthetic_spread
+    bases = synthetic_example().inputs
+    if k < max(g.count for g in bases) or not 0 < tau < 1:
+        raise ValueError('Synthetic scaling requires K>=4 and 0<synthetic_spread<1')
+    paths, records = [], []
+    for index, base in enumerate(bases):
+        arrays = [t.numpy() for t in (base.weights, base.means, base.covariances)]
+        w, m, c = arrays
+        settings = dict(generator='synthetic_gaussian_refinement_v1', K=k, seed=seed,
+                        input_index=index, spread=tau,
+                        template_sha256=hashlib.sha256(b''.join(a.tobytes() for a in arrays)).hexdigest())
+        path, meta = folder/f'input_{index}.npz', folder/f'input_{index}.json'
+        cached = json.loads(meta.read_text()) if meta.exists() else None
+        if path.exists() and cached and cached['settings'] == settings:
+            info = cached
         else:
-            path = Path(image_dir) / f"{name}.png"
-            if not path.exists():
-                raise FileNotFoundError(f"Missing original image: {path}")
-            pixels = np.asarray(Image.open(path))
-            origin = str(path.resolve())
+            tick = time.perf_counter()
+            expected = (k-base.count)*w
+            counts = 1+np.floor(expected).astype(int)
+            order = np.argsort(-(expected-np.floor(expected)), kind='stable')
+            counts[order[:k-int(counts.sum())]] += 1
+            means, covariances, masses = [], [], []
+            for parent, count in enumerate(counts):
+                rng = np.random.default_rng(np.random.SeedSequence([seed, index, parent]))
+                means.append(m[parent]+np.sqrt(tau)*rng.standard_normal((count, 2)) @ np.linalg.cholesky(c[parent]).T)
+                covariances.append(np.repeat(((1-tau)*c[parent])[None], count, axis=0))
+                masses.append(np.full(count, w[parent]/count))
+            g = GMM.from_numpy(np.concatenate(masses), np.concatenate(means), np.concatenate(covariances))
+            elapsed = 1000*(time.perf_counter()-tick)
+            save_gmm(path, g)
+            info = dict(settings=settings, name=f'synthetic_{index}', origin='original_synthetic_parameter_refinement',
+                        parent_counts=counts.tolist(), fit_ms=0., generation_ms=elapsed,
+                        converged=None, iterations=0, warnings=[])
+            write_json(meta, info)
+        paths.append(str(path.resolve())); records.append(info)
+    write_json(folder/'manifest.json', dict(provenance='synthetic_example Gaussian refinements; not image data',
+        domain='same ambient coordinates as original synthetic; Gaussian tails are not clipped', fits=records))
+    return paths, records
+
+
+def prepare_data(folder, k, seed, args):
+    """Fit all foreground points in [0,1]^2; shared cached inputs for all solvers."""
+    if getattr(args, 'data', 'images') == 'synthetic':
+        return prepare_synthetic_data(folder, k, seed, args)
+    from PIL import Image
+    from sklearn.mixture import GaussianMixture
+    folder.mkdir(parents=True, exist_ok=True)
+    masks, provenance = bundled_masks()
+    paths, fits = [], []
+    for index, name in enumerate(SHAPE_NAMES):
+        if args.image_dir:
+            pixels = np.asarray(Image.open(Path(args.image_dir)/f'{name}.png'))
+            origin = 'user_original_png'
+        else:
+            pixels = np.repeat(np.where(masks[name], 0, 255)[..., None], 3, axis=2).astype(np.uint8)
+            origin = 'bundled_notebook_output_recovered_mask'
         cloud, mask = image_cloud(pixels)
         if mask.shape != (128, 128):
-            raise ValueError(f"{name}: the notebook setting requires a 128x128 image; no automatic resizing is applied")
-        digest = hashlib.sha256(cloud.tobytes()).hexdigest()
-        settings = {"cloud_sha256": digest, "components": components, "seed": seed,
-                    "covariance_type": "full", "n_init": 1, "max_iter": 100,
-                    "tol": .001, "reg_covar": 1e-6}
-        cache, setting_file = output / f"{name}.npz", output / f"{name}.json"
-        if cache.exists() and setting_file.exists() and json.loads(setting_file.read_text()) == settings:
-            fitted = load_gmm(cache)
+            raise ValueError(f'{name}: expected 128x128 image')
+        cloud = cloud/127.  # SAME coordinate scale for all shapes, K and methods.
+        settings = dict(K=k, seed=seed, cloud_sha256=hashlib.sha256(cloud.tobytes()).hexdigest(),
+                        coordinate_divisor=127, max_iter=args.em_steps,
+                        tol=args.em_tolerance, reg_covar=1e-6, n_init=1, covariance_type='full')
+        path, meta_path = folder/f'input_{index}.npz', folder/f'input_{index}.json'
+        cached = json.loads(meta_path.read_text()) if meta_path.exists() else None
+        if path.exists() and cached and cached['settings'] == settings:
+            info = cached
         else:
-            fit = GaussianMixture(n_components=components, covariance_type="full",
-                                  random_state=seed, n_init=1, max_iter=100,
-                                  tol=.001, reg_covar=1e-6).fit(cloud)
-            fitted = GMM.from_numpy(fit.weights_, fit.means_, fit.covariances_)
-            save_gmm(cache, fitted, em_converged=fit.converged_, em_iterations=fit.n_iter_)
-            setting_file.write_text(json.dumps(settings, indent=2)+"\n")
-        Image.fromarray(np.repeat(np.where(mask, 0, 255)[..., None], 3, axis=2).astype(np.uint8)).save(output / f"{name}.png")
-        np.save(output / f"{name}_cloud.npy", cloud)
-        inputs.append(fitted)
-        entries.append({"name": name, "input_index": index, "origin": origin,
-                        "shape": list(mask.shape), "foreground_pixels": len(cloud), **settings})
-    metadata = {"source": NOTEBOOK_URL, "source_cells": [18, 19, 20],
-                "original_pngs_supplied": image_dir is not None,
-                "data_provenance": provenance["provenance"] if image_dir is None else "User-supplied original PNGs",
-                "em_note": "Notebook EM is unseeded; a fixed seed is added for reproducibility.",
-                "images": entries}
-    (output / "manifest.json").write_text(json.dumps(metadata, indent=2)+"\n")
-    return Case("images", inputs, (0., 128.), 128, metadata)
+            tick = time.perf_counter()
+            fit = GaussianMixture(n_components=k, random_state=seed, n_init=1,
+                                  max_iter=args.em_steps, tol=args.em_tolerance,
+                                  reg_covar=1e-6, covariance_type='full')
+            with warnings.catch_warnings(record=True) as messages:
+                fit.fit(cloud)
+            info = dict(settings=settings, name=name, origin=origin,
+                        points=len(cloud), fit_ms=1000*(time.perf_counter()-tick),
+                        converged=bool(fit.converged_), iterations=int(fit.n_iter_),
+                        warnings=[str(w.message) for w in messages])
+            save_gmm(path, GMM.from_numpy(fit.weights_, fit.means_, fit.covariances_))
+            write_json(meta_path, info)
+        Image.fromarray(pixels).save(folder/f'{name}.png')
+        paths.append(str(path.resolve()))
+        fits.append(info)
+    write_json(folder/'manifest.json', dict(provenance=provenance['provenance'], fits=fits))
+    return paths, fits

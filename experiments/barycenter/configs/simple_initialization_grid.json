@@ -10,13 +10,12 @@
   "mw2_tuple_batch_size": 32768,
   "steps": null,
   "optimization": {
-    "gaussian": {"sampling": "fixed", "L": 100},
-    "images": {"sampling": "partial", "L": 100},
-    "synthetic": {"sampling": "partial", "L": 100}
+    "gaussian": {"steps": 100, "L": 100, "sampling": "fixed", "rate": 10.0, "mean": 1e-6, "mass": 0.01},
+    "images": {"steps": 100, "L": 100, "sampling": "partial", "rate": 1.0, "mean": 1e-6, "mass": 0.01},
+    "synthetic": {"steps": 200, "L": 100, "sampling": "partial", "rate": 10.0, "mean": 1e-6, "mass": 0.01}
   },
   "mw2": {"gaussian_iterations": 100, "gaussian_tolerance": 1e-8},
   "data": {"synthetic_spread": 0.5, "em_steps": 300, "em_tolerance": 0.001},
   "plots": true,
   "output_dir": "results/barycenter_avg_lsmt_grid"
 }
-
