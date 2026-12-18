@@ -5,7 +5,6 @@ import torch
 from .projections import project_gaussians
 from .gaussians import gaussian_pair_costs
 
-
 @dataclass(frozen=True)
 class SparsePlan:
     rows: torch.Tensor
