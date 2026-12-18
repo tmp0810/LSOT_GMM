@@ -1,8 +1,3 @@
-"""Plot per-pair and per-method SW2 versus K from pair_k_summary.csv.
-
-python -m experiments.color_transfer.plot_wikiart_sweep \
-    --input results/color_transfer/wikiart_k_sweep/pair_k_summary.csv
-"""
 import argparse
 import csv
 import math
@@ -14,7 +9,6 @@ from .wikiart import METRICS, _number, _write_csv
 
 
 def sweep_curves(summary, metric="color_sw2"):
-    """Group without averaging across K/pairs; reject ambiguous duplicates."""
     if metric not in METRICS:
         raise ValueError(f"metric must be one of {METRICS}")
     curves = {}
@@ -63,11 +57,6 @@ def trend_rows(curves, metric):
 
 
 def plot_sweep(summary, output_dir, *, metric="color_sw2", expected_counts=None):
-    """Plot fixed-K ticks, separate raw/guided scores and optional seed SD.
-
-    Missing expected K break a line rather than implying measurements were
-    made there. Per-pair plots compare methods; per-method plots compare pairs.
-    """
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
