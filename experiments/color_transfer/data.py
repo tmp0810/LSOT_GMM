@@ -1,37 +1,11 @@
+"""RGB preprocessing, shared GMM fitting and optional guided filtering."""
 from pathlib import Path
-import hashlib
 import time
-from urllib.request import urlopen
 import warnings
 
 import numpy as np
 from PIL import Image, ImageOps
 from sklearn.mixture import GaussianMixture
-
-
-REFERENCE_IMAGES = {
-    "renoir.jpg": "96f8ffa9fa4714ceb9523f8bd75dbca9c39feb77",
-    "gauguin.jpg": "16371058bf6c5a4f3164f169dd32bb1817577882",
-}
-
-
-def download_reference_images(directory):
-    directory = Path(directory)
-    directory.mkdir(parents=True, exist_ok=True)
-    for name, expected in REFERENCE_IMAGES.items():
-        destination = directory / name
-        if destination.exists():
-            data = destination.read_bytes()
-        else:
-            url = f"https://raw.githubusercontent.com/judelo/gmmot/master/im/{name}"
-            with urlopen(url, timeout=60) as response:
-                data = response.read()
-        digest = hashlib.sha1(f"blob {len(data)}\0".encode() + data).hexdigest()
-        if digest != expected:
-            raise ValueError(f"{name}: reference image hash differs from the reviewed upstream asset")
-        if not destination.exists():
-            destination.write_bytes(data)
-    return directory / "renoir.jpg", directory / "gauguin.jpg"
 
 
 def read_rgb(path, max_side=None):

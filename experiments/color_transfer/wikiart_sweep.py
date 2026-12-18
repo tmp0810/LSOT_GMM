@@ -9,7 +9,8 @@ import json
 from pathlib import Path
 from statistics import stdev
 
-from .wikiart import METRICS, _number, _write_csv, _write_json, run_pairs, summarize_pairs
+from .pairs import METRICS, _number, _write_csv, _write_json, run_pairs, summarize_pairs
+from .transfer import Config
 from .wikiart_data import load_manifest, select_pairs
 
 
@@ -120,17 +121,16 @@ def run_wikiart_sweep(config, output_dir, image_dir, *,
 def build_parser():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", type=Path,
-                        default=Path(__file__).parent / "configs" / "wikiart_pairs.json")
-    parser.add_argument("--output-dir", type=Path,
-                        default=Path("results/color_transfer/wikiart_k_sweep"))
-    parser.add_argument("--image-dir", type=Path, default=Path("data/color_transfer/wikiart"))
-    parser.add_argument("--component-counts", type=int, nargs="+", default=list(DEFAULT_COMPONENT_COUNTS))
+                        default=Path(__file__).parent / "configs" / "wikiart_shared_kernel.json")
+    parser.add_argument("--output-dir", type=Path)
+    parser.add_argument("--image-dir", type=Path)
+    parser.add_argument("--component-counts", type=int, nargs="+")
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--pair-indices", type=int, nargs="+")
     group.add_argument("--all-pairs", action="store_true")
-    parser.add_argument("--aggregations", nargs="+", choices=("avg", "min", "min-opt"),
-                        default=["avg", "min"], help="Default: 8 LSOT methods, no min-opt")
-    parser.add_argument("--projections", type=int, default=100, help="Fixed solver L, not evaluation directions")
+    parser.add_argument("--aggregations", nargs="+", choices=("avg", "min"),
+                        help="Override the config's average/minimum LSOT methods")
+    parser.add_argument("--projections", type=int, help="Override solver L, not evaluation directions")
     parser.add_argument("--seeds", type=int, nargs="+", help="Optional data/GMM seeds override")
     parser.add_argument("--device", choices=("auto", "cpu", "cuda", "cuda:0"))
     parser.add_argument("--no-download", action="store_true")
@@ -139,21 +139,38 @@ def build_parser():
     return parser
 
 
-def main():
-    from .run import Config
-    args = build_parser().parse_args()
-    config = Config(**json.loads(args.config.read_text(encoding="utf-8")))
-    overrides = {"aggregations": args.aggregations, "projection_counts": [args.projections]}
+def resolve_settings(args):
+    """Resolve the single sweep config, with explicit CLI overrides only."""
+    values = json.loads(args.config.read_text(encoding="utf-8"))
+    counts = values.pop("component_counts", list(DEFAULT_COMPONENT_COUNTS))
+    indices = values.pop("pair_indices", list(DEFAULT_PAIR_INDICES))
+    output_dir = Path(values.pop("output_dir", "results/color_transfer/wikiart_k_sweep"))
+    image_dir = Path(values.pop("image_dir", "data/color_transfer/wikiart"))
+    config = Config(**values)
+    overrides = {}
+    if args.aggregations is not None:
+        overrides["aggregations"] = args.aggregations
+    if args.projections is not None:
+        overrides["projection_counts"] = [args.projections]
     if args.device is not None:
         overrides["device"] = args.device
     if args.seeds is not None:
         overrides["seeds"] = args.seeds
     config = replace(config, **overrides)
-    pairs, _ = load_manifest()
-    indices = (list(range(len(pairs))) if args.all_pairs else
-               args.pair_indices if args.pair_indices is not None else DEFAULT_PAIR_INDICES)
-    run_wikiart_sweep(config, args.output_dir, args.image_dir,
-                      component_counts=args.component_counts, pair_indices=indices,
+    if args.all_pairs:
+        pairs, _ = load_manifest()
+        indices = list(range(len(pairs)))
+    elif args.pair_indices is not None:
+        indices = args.pair_indices
+    return (config, args.output_dir or output_dir, args.image_dir or image_dir,
+            args.component_counts if args.component_counts is not None else counts, indices)
+
+
+def main():
+    args = build_parser().parse_args()
+    config, output_dir, image_dir, counts, indices = resolve_settings(args)
+    run_wikiart_sweep(config, output_dir, image_dir,
+                      component_counts=counts, pair_indices=indices,
                       download=not args.no_download, resume=not args.no_resume,
                       make_plots=not args.no_plots)
 

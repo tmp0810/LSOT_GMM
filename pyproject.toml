@@ -16,7 +16,7 @@ dependencies = [
 test = ["pytest>=7"]
 
 [project.scripts]
-lsot-color-transfer = "experiments.color_transfer.run:main"
+lsot-color-transfer = "experiments.color_transfer.wikiart_sweep:main"
 
 [tool.setuptools]
 py-modules = ["gmmot"]

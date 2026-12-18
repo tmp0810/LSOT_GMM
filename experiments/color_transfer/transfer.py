@@ -1,8 +1,4 @@
-"""Compare MW2 with averaged, minimum, top-k, and optimized minimum LSOT.
-
-python -m experiments.color_transfer.run --config experiments/color_transfer/configs/smoke.json
-"""
-import argparse
+"""Shared RGB GMM fitting, transport, conditional-mean mapping and evaluation."""
 import csv
 from dataclasses import asdict, dataclass, field
 import hashlib
@@ -16,30 +12,23 @@ import numpy as np
 import torch
 from threadpoolctl import threadpool_limits
 
-from lsot import (GMM, BarycentricMap, average_lsot, minimum_lsot, topk_lsot,
-                  optimized_minimum_lsot, solve_mw2)
+from lsot import GMM, BarycentricMap, average_lsot, minimum_lsot, solve_mw2
 from lsot.plans import solve_mw2_batched
 from lsot.projections import PROJECTION_KINDS, sample_projection_bank
-from .data import download_reference_images, fit_gmm, guided_output, read_rgb, save_rgb
+from .data import fit_gmm, guided_output, read_rgb, save_rgb
 from .evaluation import ColorEvaluator, benchmark, save_comparison, synchronize, time_summary
 
 
 @dataclass
 class Config:
-    source: str = "data/color_transfer/renoir.jpg"
-    target: str = "data/color_transfer/gauguin.jpg"
-    download_reference: bool = True
-    output_dir: str = "results/color_transfer/mw2_reference"
-    components_source: int = 10
-    components_target: int = 10
-    projection_counts: list = field(default_factory=lambda: [10, 50, 100])
+    source: str = ""
+    target: str = ""
+    output_dir: str = ""
+    components_source: int = 50
+    components_target: int = 50
+    projection_counts: list = field(default_factory=lambda: [100])
     projection_kinds: list = field(default_factory=lambda: list(PROJECTION_KINDS))
-    aggregations: list = field(default_factory=lambda: ["avg", "min", "min-opt"])
-    opt_steps: int = 20
-    opt_samples: int = 8
-    opt_epsilon: float = 0.05
-    opt_learning_rate: float = 0.05
-    opt_max_gradient_norm: float = 10.0
+    aggregations: list = field(default_factory=lambda: ["avg", "min"])
     seeds: list = field(default_factory=lambda: [0])
     projection_seed: int | list[int] = 20260909
     device: str = "auto"
@@ -81,17 +70,8 @@ class Config:
                 or not set(self.projection_kinds) <= set(PROJECTION_KINDS)):
             raise ValueError(f"projection_kinds must contain distinct values from {PROJECTION_KINDS}")
         if (not self.aggregations or len(set(self.aggregations)) != len(self.aggregations)
-                or not set(self.aggregations) <= {"avg", "min", "min-opt", "top2", "top3", "top4"}):
-            raise ValueError("aggregations must contain distinct values from 'avg', 'min', 'min-opt', 'top2', 'top3', 'top4'")
-        if any(int(mode[-1]) > count for mode in self.aggregations if mode.startswith("top")
-               for count in self.projection_counts):
-            raise ValueError("each projection count must be at least the requested top-k")
-        if (type(self.opt_steps) is not int or self.opt_steps < 0
-                or type(self.opt_samples) is not int or self.opt_samples < 1
-                or not np.isfinite([self.opt_epsilon, self.opt_learning_rate,
-                                    self.opt_max_gradient_norm]).all()
-                or min(self.opt_epsilon, self.opt_learning_rate, self.opt_max_gradient_norm) <= 0):
-            raise ValueError("invalid min-opt projection optimization settings")
+                or not set(self.aggregations) <= {"avg", "min"}):
+            raise ValueError("aggregations must contain distinct values from 'avg', 'min'")
         if not self.seeds or len(set(self.seeds)) != len(self.seeds):
             raise ValueError("seeds must be nonempty and distinct")
         if self.dtype not in {"float32", "float64"}:
@@ -222,8 +202,6 @@ def run_experiment(config):
     output_dir = Path(config.output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
     for input_path in (Path(config.source), Path(config.target)):
-        if not input_path.exists() and config.download_reference and input_path.name in {"renoir.jpg", "gauguin.jpg"}:
-            download_reference_images(input_path.parent)
         if not input_path.is_file():
             raise FileNotFoundError(f"Image not found: {input_path}")
     source_image = read_rgb(config.source, config.max_side)
@@ -243,7 +221,6 @@ def run_experiment(config):
                          for p in (config.source, config.target)},
         "timing": "Wall clock with CUDA synchronization. Transport includes cost evaluation. "
                   "Minimum LSOT includes constructing and scoring all candidate lifts. "
-                  "Optimized minimum additionally includes every Stein-gradient perturbation and update. "
                   "Banks are sampled before timing and bank sampling is reported separately. "
                   "Pipeline excludes file I/O, plotting and evaluation; includes GMM fitting, "
                   "input transfers, transport, map setup/application and optional guided filtering.",
@@ -254,12 +231,6 @@ def run_experiment(config):
         "plan_reference": "MW2 component LP, not full distribution-space W2",
         "minimum_selection": "One lift for the entire GMM pair, minimizing true Gaussian W2-squared "
                              "cost over the shared finite bank. Zero-based index; first index on exact ties.",
-        "topk_selection": "Select the 2, 3, or 4 lifts with lowest true Gaussian squared cost "
-                          "from the same finite bank, then average their plans with equal weights. "
-                          "Exact cost ties use the earliest bank indices.",
-        "optimized_selection": "Initialize from the minimum of the same L bank; use Gaussian-smoothed "
-                               "Stein-gradient steps, retain the best actually evaluated lifted plan. "
-                               "Optimization is heuristic and need not reach the global infimum.",
         "projection_families": config.projection_kinds,
         "projection_seed_policy": "projection_seed accepts an integer or list. Effective bank seed "
                                   "equals projection_seed + data seed (legacy convention). GMMs, "
@@ -313,8 +284,7 @@ def run_experiment(config):
                 for aggregation in config.aggregations for kind in config.projection_kinds]
             for kind, count, aggregation, projection_seed in jobs:
                 original_cost_error = original_plan_l1 = None
-                prefix = {"avg": "", "min": "min-", "min-opt": "min-opt-",
-                          "top2": "top2-", "top3": "top3-", "top4": "top4-"}
+                prefix = {"avg": "", "min": "min-"}
                 method = "MW2" if kind == "MW2" else f"{prefix[aggregation]}LSOT-{kind}"
                 name = method if count == 0 else f"{method}_L{count}"
                 method_folder = folder
@@ -339,17 +309,6 @@ def run_experiment(config):
                     def solver():
                         if aggregation == "min":
                             result = minimum_lsot(source, target, selected_bank, kind)
-                            return result.plan, float(result.cost_squared.item()), result
-                        if aggregation == "min-opt":
-                            result = optimized_minimum_lsot(
-                                source, target, selected_bank, kind,
-                                steps=config.opt_steps, samples=config.opt_samples,
-                                epsilon=config.opt_epsilon, learning_rate=config.opt_learning_rate,
-                                max_gradient_norm=config.opt_max_gradient_norm,
-                                seed=projection_seed + seed)
-                            return result.plan, float(result.cost_squared.item()), result
-                        if aggregation.startswith("top"):
-                            result = topk_lsot(source, target, selected_bank, kind, int(aggregation[-1]))
                             return result.plan, float(result.cost_squared.item()), result
                         plan = average_lsot(source, target, selected_bank, kind)
                         return plan, float(plan.cost(source, target).item()), None
@@ -395,19 +354,6 @@ def run_experiment(config):
                     np.savez_compressed(method_folder / f"{name}_selection.npz",
                                         projection_index=selection.projection_index,
                                         projection_costs=_numpy(selection.projection_costs))
-                elif aggregation is not None and aggregation.startswith("top"):
-                    np.savez_compressed(method_folder / f"{name}_selection.npz",
-                                        projection_indices=_numpy(selection.projection_indices),
-                                        projection_costs=_numpy(selection.projection_costs))
-                elif aggregation == "min-opt":
-                    np.savez_compressed(
-                        method_folder / f"{name}_selection.npz",
-                        initial_projection_index=selection.initial_projection_index,
-                        initial_projection_costs=_numpy(selection.initial_projection_costs),
-                        initial_cost_squared=float(selection.initial_cost_squared.item()),
-                        best_iteration=selection.best_iteration,
-                        cost_history=_numpy(selection.cost_history),
-                        **{f"best_{key}": _numpy(value) for key, value in vars(selection.best_bank).items()})
                 outputs.append((display_name, mapped))
                 transport_mean, transport_std = time_summary(transport_times)
                 transport_median = float(np.median(transport_times))
@@ -422,10 +368,8 @@ def run_experiment(config):
                     "projection_family": kind if kind != "MW2" else None,
                     "projection_bank": str((method_folder / bank_files[kind]).relative_to(folder)) if kind != "MW2" else None,
                     "selected_projection": selection.projection_index if aggregation == "min" else None,
-                    "selected_projections": (_numpy(selection.projection_indices).tolist()
-                                             if aggregation is not None and aggregation.startswith("top") else None),
-                    "initial_projection": (selection.initial_projection_index if aggregation == "min-opt" else None),
-                    "best_iteration": selection.best_iteration if aggregation == "min-opt" else None,
+                    # Preserve the CSV schema when resuming results from before cleanup.
+                    "selected_projections": None, "initial_projection": None, "best_iteration": None,
                     "solver_backend": (("torch+POT(cpu)" if config.mw2_backend == "batched" else "scipy+POT(cpu)")
                                        if kind == "MW2" else "torch"),
                     "source_pixels": len(x), "target_pixels": len(y),
@@ -469,60 +413,3 @@ def run_experiment(config):
     _write_rows(output_dir / "projection_seed_results.tsv", _projection_seed_summary(all_rows), delimiter="\t")
     print(f"Saved results to {output_dir.resolve()}", flush=True)
     return all_rows
-
-
-def build_parser(description=__doc__):
-    """Common CLI options for a single K setting and a component-count sweep."""
-    parser = argparse.ArgumentParser(description=description)
-    parser.add_argument("--config", type=Path, default=Path(__file__).parent / "configs" / "mw2_reference.json")
-    parser.add_argument("--source")
-    parser.add_argument("--target")
-    parser.add_argument("--output-dir")
-    parser.add_argument("--device", help="auto, cpu, cuda or cuda:0")
-    parser.add_argument("--components", type=int, nargs="+", help="K, or K0 K1")
-    parser.add_argument("--projections", type=int, nargs="+")
-    parser.add_argument("--projection-kinds", choices=PROJECTION_KINDS, nargs="+",
-                        help="projection families; defaults to Mix SMix B B1D")
-    parser.add_argument("--aggregations", choices=["avg", "min", "min-opt", "top2", "top3", "top4"], nargs="+",
-                        help="LSOT aggregation(s), overriding the config")
-    parser.add_argument("--opt-steps", type=int, help="Stein-gradient updates per min-opt call")
-    parser.add_argument("--opt-samples", type=int, help="Gaussian perturbations per update")
-    parser.add_argument("--opt-epsilon", type=float, help="Gaussian perturbation scale")
-    parser.add_argument("--opt-learning-rate", type=float, help="Stein-gradient step size")
-    parser.add_argument("--seeds", type=int, nargs="+")
-    parser.add_argument("--projection-seeds", type=int, nargs="+",
-                        help="sweep projection seeds on each shared GMM; overrides projection_seed")
-    parser.add_argument("--max-side", type=int)
-    parser.add_argument("--fit-pixels", type=int)
-    parser.add_argument("--eval-w2-samples", type=int,
-                        help="number of sampled RGB pixels for exact empirical W2 evaluation")
-    return parser
-
-
-def config_from_arguments(args):
-    """Load the JSON setting, then apply explicitly provided CLI overrides."""
-    values = json.loads(args.config.read_text(encoding="utf-8"))
-    for key in ("source", "target", "output_dir", "device", "seeds", "max_side", "fit_pixels",
-                "aggregations", "projection_kinds", "opt_steps", "opt_samples",
-                "opt_epsilon", "opt_learning_rate", "eval_w2_samples"):
-        value = getattr(args, key)
-        if value is not None:
-            values[key] = value
-    if args.components:
-        if len(args.components) not in {1, 2}:
-            raise ValueError("--components expects K or K0 K1")
-        values["components_source"] = args.components[0]
-        values["components_target"] = args.components[-1]
-    if args.projections:
-        values["projection_counts"] = args.projections
-    if args.projection_seeds is not None:
-        values["projection_seed"] = args.projection_seeds
-    return Config(**values)
-
-
-def main():
-    run_experiment(config_from_arguments(build_parser().parse_args()))
-
-
-if __name__ == "__main__":
-    main()

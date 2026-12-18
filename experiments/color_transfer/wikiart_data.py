@@ -20,7 +20,6 @@ from PIL import Image, ImageOps, UnidentifiedImageError
 UPSTREAM_REPO = "https://github.com/tmp0810/Sliced-Amortized-OT"
 UPSTREAM_REVISION = "59234586542d905d951eae1af7b03566733e528f"
 MANIFEST_DIR = Path(__file__).resolve().parent / "wikiart"
-DEFAULT_PAIR_INDICES = (0, 2, 3, 5, 14)
 MAX_DOWNLOAD_BYTES = 40 * 1024 * 1024
 # The upstream WikiArt page for this one artwork returns 404. Commons lists
 # the same painting by Franz Marc, with a stable original-file URL.
@@ -134,7 +133,7 @@ def _checked_image(path):
         raise ValueError(f"Invalid painting image: {path}") from exc
 
 
-def prepare_images(pairs, urls, image_dir, *, download=True, force=False,
+def prepare_images(pairs, urls, image_dir, *, download=True,
                    timeout=30, opener=urlopen):
     """Fetch only unique paintings in selected pairs, or verify local images.
 
@@ -154,7 +153,7 @@ def prepare_images(pairs, urls, image_dir, *, download=True, force=False,
         downloaded_sha = None
         download_page_url = page_url
         used_fallback = False
-        if existing is None or force:
+        if existing is None:
             if not download:
                 raise FileNotFoundError(f"Missing painting {slug} in {image_dir}; "
                                         f"download it from {page_url} or omit --no-download")

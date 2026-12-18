@@ -1,10 +1,36 @@
 {
-  "components_source": 50,
-  "components_target": 50,
-  "projection_counts": [100],
-  "projection_kinds": ["Mix", "SMix", "B", "B1D"],
-  "aggregations": ["avg"],
-  "seeds": [0],
+  "component_counts": [
+    5,
+    10,
+    20,
+    50,
+    100,
+    200
+  ],
+  "pair_indices": [
+    2,
+    5,
+    8,
+    13,
+    14,
+    16
+  ],
+  "projection_counts": [
+    100
+  ],
+  "projection_kinds": [
+    "Mix",
+    "SMix",
+    "B",
+    "B1D"
+  ],
+  "aggregations": [
+    "avg",
+    "min"
+  ],
+  "seeds": [
+    0
+  ],
   "projection_seed": 20260909,
   "device": "cpu",
   "dtype": "float64",
@@ -25,5 +51,7 @@
   "eval_projections": 128,
   "eval_w2_samples": 256,
   "eval_seed": 42,
-  "save_raw": false
+  "save_raw": false,
+  "output_dir": "results/color_transfer/wikiart_k_sweep",
+  "image_dir": "data/color_transfer/wikiart"
 }

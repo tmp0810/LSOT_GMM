@@ -1,9 +1,4 @@
-"""Run reproducible color transfer on the WikiArt pairs from Sliced-Amortized-OT.
-
-python -m experiments.color_transfer.wikiart --output-dir results/color_transfer/wikiart
-"""
-
-import argparse
+"""Run the selected WikiArt pairs, with resumable outputs and paired summaries."""
 import csv
 from dataclasses import asdict, replace
 from hashlib import sha256
@@ -11,8 +6,7 @@ import json
 from pathlib import Path
 from statistics import fmean, median
 
-from .wikiart_data import (DEFAULT_PAIR_INDICES, load_manifest, prepare_images,
-                           save_inventory, select_pairs)
+from .wikiart_data import load_manifest, prepare_images, save_inventory, select_pairs
 
 
 METRICS = ("color_sw2", "color_w2", "guided_color_sw2", "guided_color_w2")
@@ -100,34 +94,35 @@ def summarize_pairs(rows):
 
 
 def _fingerprint(config, source_hash, target_hash):
-    content = {"config": asdict(config), "source_sha256": source_hash,
+    # Preserve the historical fingerprint of retained avg/min runs. The old
+    # pair runner disabled reference downloads and included these unused
+    # optimizer defaults in its signature.
+    settings = asdict(config) | {
+        "download_reference": False, "opt_steps": 20, "opt_samples": 8,
+        "opt_epsilon": 0.05, "opt_learning_rate": 0.05, "opt_max_gradient_norm": 10.0,
+    }
+    content = {"config": settings, "source_sha256": source_hash,
                "target_sha256": target_hash}
     return sha256(json.dumps(content, sort_keys=True).encode("utf-8")).hexdigest()
 
 
-def run_pairs(config, output_dir, image_dir, *, pair_indices=DEFAULT_PAIR_INDICES,
-              download=True, prepare_only=False, force_download=False, resume=True,
-              manifest_dir=None, opener=None):
+def run_pairs(config, output_dir, image_dir, *, pair_indices,
+              download=True, resume=True, manifest_dir=None, opener=None):
     """Prepare each unique image once and retain results after every pair.
 
     `opener` and `manifest_dir` allow an entirely offline preparation check.
     """
     pairs, urls = load_manifest(manifest_dir) if manifest_dir else load_manifest()
     selected = select_pairs(pairs, tuple(pair_indices))
-    if not prepare_only:
-        config.validate()
+    config.validate()
     output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
-    options = {"download": download, "force": force_download}
+    options = {"download": download}
     if opener is not None:
         options["opener"] = opener
     inventory = prepare_images(selected, urls, image_dir, **options)
     save_inventory(output_dir / "dataset.json", selected, inventory)
-    if prepare_only:
-        print(f"Prepared {len(inventory)} images for {len(selected)} pairs in {image_dir}", flush=True)
-        return []
-
-    from .run import run_experiment
+    from .transfer import run_experiment
 
     all_rows = []
     for pair in selected:
@@ -135,7 +130,7 @@ def run_pairs(config, output_dir, image_dir, *, pair_indices=DEFAULT_PAIR_INDICE
         pair_dir.mkdir(parents=True, exist_ok=True)
         setting = replace(config, source=inventory[pair.source]["path"],
                           target=inventory[pair.target]["path"],
-                          output_dir=str(pair_dir), download_reference=False)
+                          output_dir=str(pair_dir))
         signature = _fingerprint(setting, inventory[pair.source]["sha256"],
                                  inventory[pair.target]["sha256"])
         completed = pair_dir / "run_complete.json"
@@ -166,43 +161,3 @@ def run_pairs(config, output_dir, image_dir, *, pair_indices=DEFAULT_PAIR_INDICE
         _write_csv(output_dir / "method_summary.csv", method_summary)
     print(f"Saved {len(selected)} pairs to {output_dir.resolve()}", flush=True)
     return all_rows
-
-
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--config", type=Path,
-                        default=Path(__file__).parent / "configs" / "wikiart_pairs.json")
-    parser.add_argument("--output-dir", type=Path,
-                        default=Path("results/color_transfer/wikiart"))
-    parser.add_argument("--image-dir", type=Path,
-                        default=Path("data/color_transfer/wikiart"))
-    parser.add_argument("--device", choices=("auto", "cpu", "cuda", "cuda:0"),
-                        help="Override config device; use cpu if the Colab Torch wheel does not support its GPU")
-    group = parser.add_mutually_exclusive_group()
-    group.add_argument("--pair-indices", nargs="+", type=int)
-    group.add_argument("--all-pairs", action="store_true")
-    parser.add_argument("--prepare-only", action="store_true")
-    parser.add_argument("--no-download", action="store_true",
-                        help="Use local slug.jpg/.png files, for offline or manual data setup")
-    parser.add_argument("--force-download", action="store_true")
-    parser.add_argument("--no-resume", action="store_true")
-    args = parser.parse_args()
-    if args.force_download and args.no_download:
-        parser.error("--force-download and --no-download cannot be used together")
-    pairs, _ = load_manifest()
-    indices = (range(len(pairs)) if args.all_pairs else
-               args.pair_indices if args.pair_indices is not None else DEFAULT_PAIR_INDICES)
-    if args.prepare_only:
-        config = None
-    else:
-        from .run import Config
-        config = Config(**json.loads(args.config.read_text(encoding="utf-8")))
-        if args.device is not None:
-            config = replace(config, device=args.device)
-    run_pairs(config, args.output_dir, args.image_dir, pair_indices=indices,
-              download=not args.no_download, prepare_only=args.prepare_only,
-              force_download=args.force_download, resume=not args.no_resume)
-
-
-if __name__ == "__main__":
-    main()

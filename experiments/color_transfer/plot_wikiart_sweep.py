@@ -5,7 +5,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .wikiart import METRICS, _number, _write_csv
+from .pairs import METRICS, _number, _write_csv
 
 
 def sweep_curves(summary, metric="color_sw2"):
