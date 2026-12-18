@@ -85,10 +85,4 @@ python -m experiments.texture.run \
 ```
 
 
-## Execution notes
-
-- The JSON presets retain the existing numerical optimizer, random seeds and evaluation settings. The guided-filtered metrics (e.g. `guided_color_w2`) are not the raw W2 reported in the main table.
-- The color-transfer, barycenter and texture runs default to CPU; use `--device cuda` if available. The MW2 LP and GMM fitting where applicable run on CPU. The full multi-marginal MW2 problem at K=40 and higher-dimensional texture fits can be expensive.
-- Override `--component-counts`, `--output-dir` or the relevant method selection to run smaller tests. Color transfer and barycenters resume compatible results. Use distinct output directories for different settings. `data/` and `results/` are ignored by Git.
-
 Core modules are in `lsot/`, `param_proj/` and `distribution_proj/`; all four runners are under `experiments/`.
