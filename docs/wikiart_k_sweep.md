@@ -27,9 +27,14 @@ python -m experiments.color_transfer.wikiart_sweep \
 - The pinned manifests in `wikiart/` define the original pair indices and
   image URLs. The six default pairs were chosen after examining earlier K=50
   results, so comparisons on them are exploratory rather than evidence of a
-  universal LSOT advantage. Download missing paintings on demand; verified local PNG/JPG
-  files in the configured image directory are reused. Use `--no-download`
-  with a complete local cache. `--all-pairs` selects the whole manifest.
+  universal LSOT advantage. The manifests are pinned to the
+  [Sliced-Amortized-OT dataset](https://github.com/tmp0810/Sliced-Amortized-OT/tree/59234586542d905d951eae1af7b03566733e528f/data_color_transfer).
+  Missing paintings are downloaded on demand; local `<slug>.png`, `.jpg` or
+  `.jpeg` files in the configured image directory are reused. Use
+  `--no-download` with a complete local cache if downloads are blocked.
+  `--all-pairs` selects all 19 pairs. The downloader records image URLs,
+  hashes and the explicit Wikimedia fallback for `cheerful-forms-1914` in
+  `K_<K>/dataset.json`.
 - Normalize RGB to [0, 1] and resize to a maximum side length of 256 while
   preserving aspect ratio. At each pair/K/data seed, fit full-covariance
   GMMs to at most 10,000 pixels of each image. Every method shares both fits.
@@ -41,12 +46,21 @@ python -m experiments.color_transfer.wikiart_sweep \
 - Apply the posterior-weighted conditional-mean map to the source pixels.
   Evaluate root SW2 (up to 2,048 sampled pixels, 128 directions) and empirical
   W2 (up to 256 sampled pixels) on clipped float RGB before PNG quantization.
-  The evaluation bank is shared across methods. The preset also applies the same guided filter (radius 10, epsilon 1e-4)
-  to all methods. Figure 1 and the paper's W2 tables use the **raw** images
-  and `color_w2`; guided outputs and metrics are stored separately.
+  The evaluation bank is shared across methods. Empirical `color_w2` is the
+  square root of the exact finite OT cost (POT `emd2`) with squared Euclidean
+  RGB ground cost; it is distinct from the GMM transport cost `cost_squared`.
+  `identity_color_w2` and `identity_color_sw2` evaluate the unchanged source
+  using the same samples. The preset applies the same guided filter (radius
+  10, epsilon 1e-4) to all methods. Figure 1 and the paper's W2 tables use the
+  **raw** images and `color_w2`; guided outputs and metrics are stored separately.
 - By default use float64 on CPU, one thread, one warm-up and three timed
   trials. `--device cuda` uses the existing CUDA path. GMM fitting and the MW2
   LP remain on CPU.
+
+For projection-seed sensitivity, set `projection_seed` to a list in a copy
+of the JSON config. Effective bank seeds are `projection_seed + seed`; the
+GMMs, evaluation samples and MW2 result are shared across projection seeds.
+The per-pair `projection_seed_results.tsv` separates these runs.
 
 ## Outputs
 
@@ -92,4 +106,4 @@ Run the offline regression tests:
 python -m pytest experiments/color_transfer/test_wikiart_sweep.py
 ```
 
-Earlier single-image and alternative optimization sweep runners have been removed from the active experiment. Their historical source and results remain in Git history; other legacy notes in `docs/` refer to those archived runners.
+Historical pilot/full-dataset results, validation notes and alternative optimization experiments are archived in the [pre-cleanup documentation snapshot](https://github.com/tmp0810/LSOT_GMM/tree/d9d616950b13f5d0621e6dafe2ba8089d4a7f450/docs). They are not required to reproduce the current paper preset.
