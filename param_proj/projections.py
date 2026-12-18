@@ -1,8 +1,3 @@
-"""Reusable Mix/SMix projections with the sampling law of sot_gms.py.
-
-Mix uses A = Q diag(eigen_direction) Q.T, NOT a uniformly distributed
-Frobenius-sphere symmetric matrix. The original spectral sampling is preserved.
-"""
 from dataclasses import dataclass
 import torch
 
@@ -28,11 +23,6 @@ class ProjectionBank:
 
 
 def sample_projection_bank(dimension, count, *, seed=0, device="cpu", dtype=torch.float64):
-    """Generate on CPU for identical saved banks across CPU/CUDA; then transfer.
-
-    Generate the largest budget once and use .prefix(L) for nested budgets.
-    Mix and SMix share theta and psi, while only Mix uses matrices.
-    """
     if dimension < 1 or count < 1:
         raise ValueError("dimension and count must be positive")
     generator = torch.Generator(device="cpu").manual_seed(seed)
@@ -51,11 +41,6 @@ def sample_projection_bank(dimension, count, *, seed=0, device="cpu", dtype=torc
 
 
 def project_gaussians(means, covariances, bank, kind):
-    """Return scalar locations (K,L), NOT distances or plans.
-
-    Mix:  psi_1 <theta,m> + psi_2 <A,log(Sigma)>_F
-    SMix: psi_1 <theta,m> + psi_2 log(sqrt(theta.T Sigma theta))
-    """
     if kind not in {"Mix", "SMix"}:
         raise ValueError("kind must be 'Mix' or 'SMix'")
     if means.ndim != 2 or covariances.shape != (len(means), means.shape[1], means.shape[1]):
