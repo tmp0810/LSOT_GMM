@@ -1,4 +1,3 @@
-"""Export interpolation panels, including the W2/MW2/min-LSMT-B1D grid."""
 import argparse
 from pathlib import Path
 
@@ -57,9 +56,6 @@ def _row_label(axis, label, fontsize):
         axis.annotate(label, xy=(-0.38, 0.5), xycoords="axes fraction",
                       rotation=90, ha="center", va="center", fontsize=fontsize)
         return
-
-    # Mathtext has no \underline command. Add a vector rule beneath LSMT so
-    # PNG and PDF exports work without a system LaTeX installation.
     text = TextPath((0, 0), r"$\mathrm{LSMT}_{1,\mathrm{B1D}}$", size=fontsize)
     base = TextPath((0, 0), r"$\mathrm{LSMT}$", size=fontsize).get_extents()
     rule = MplPath.unit_rectangle().transformed(
@@ -88,8 +84,6 @@ def _strip(case, x, times, rows, labels, path, vmax, *, axis_labels=True, labels
                 axes[r, column].set_title(rf"$t={time_tag(t)}$", fontsize=16, pad=10)
         _row_label(axes[r, 0], label, labelsize)
     if compact:
-        # Compress the unused space around equal-aspect 2D panels as well as
-        # the subplot gutters; reducing wspace alone leaves the square axes apart.
         figure.get_layout_engine().set(w_pad=0.04, h_pad=0.04, wspace=0.02, hspace=0.04)
     else:
         figure.subplots_adjust(left=0.065, right=0.985, bottom=0.12,
@@ -101,12 +95,10 @@ def _strip(case, x, times, rows, labels, path, vmax, *, axis_labels=True, labels
 
 
 def _paper_folders(count):
-    # Keep the historical output folder names so existing runs can be replotted.
     return ("grid-W2", "MW2", f"min-LSOT-B1D_L{count}")
 
 
 def export_paper_comparison(case, x, times, rows, output):
-    """Draw just the three paper rows, with a shared scale for each dimension."""
     times = validate_times(times)
     shape = (len(times), len(x) if case == "1d" else len(x)**2)
     if len(rows) != len(PAPER_LABELS) or any(
@@ -124,12 +116,6 @@ def export_paper_comparison(case, x, times, rows, output):
 
 
 def export_sequences(case, x, points, times, sequences, output, *, grid_w2=None):
-    """Save one folder per method/case; every density is a normalized grid mass.
-
-    ``sequences`` maps method names to arrays (n_times, n_grid_points).
-    ``grid_w2`` is computed once per case and shared by all comparison strips.
-    A common y-limit/contour scale makes panels comparable across methods/t.
-    """
     times = validate_times(times)
     all_sequences = dict(sequences)
     if grid_w2 is not None:
