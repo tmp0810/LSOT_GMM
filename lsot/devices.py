@@ -1,4 +1,3 @@
-"""Device selection and synchronized wall-clock timing for experiments."""
 import torch
 
 
