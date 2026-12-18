@@ -1,4 +1,3 @@
-"""Pixel-color SW2 and exact empirical W2, separate from component OT."""
 from dataclasses import dataclass
 import math
 from pathlib import Path
